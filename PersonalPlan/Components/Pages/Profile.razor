@@ -1,0 +1,98 @@
+﻿@using Microsoft.EntityFrameworkCore
+@using PersonalPlan.Data
+@using PersonalPlan.Services
+@using Microsoft.AspNetCore.Components.Authorization
+
+
+@page "/profile"
+@inject TeacherService TeacherService
+@inject AuthenticationStateProvider AuthProvider
+@using PersonalPlan.Enums
+@attribute [Authorize]
+@rendermode InteractiveServer
+
+<h3>Мой профиль преподавателя</h3>
+
+@if (teacher == null)
+{
+    <p>Загрузка...</p>
+}
+else
+{
+    <div class="card p-4 shadow-sm">
+        <div class="row g-4">
+            <div class="col-md-6 border-end">
+
+                <div class="mb-3">
+                <label class="form-label">Полное ФИО</label>
+                <input @bind="teacher.FullName" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Факультет</label>
+                    <InputSelect @bind-Value="teacher.Faculty" class="form-select">
+                        @foreach (Faculty f in Enum.GetValues(typeof(Faculty)))
+                        {
+                            @if (f != Faculty.None)
+                            {
+                                <option value="@f">@f.GetAbbr()</option>
+                            }
+                        }
+                    </InputSelect>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Кафедра</label>
+                    <input @bind="teacher.Department" class="form-control" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Зав. кафедрой</label>
+                    <InputText @bind-Value="teacher.DepartmentHead" class="form-control" />
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Должность</label>
+                    <InputText @bind-Value="teacher.Position" class="form-control" placeholder="например, Доцент" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Ученая степень</label>
+                    <InputText @bind-Value="teacher.AcademicDegree" class="form-control" placeholder="например, к.т.н." />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Ученое звание</label>
+                    <InputText @bind-Value="teacher.AcademicTitle" class="form-control" placeholder="например, Доцент" />
+                </div>
+            </div>
+
+        @*                *@
+        </div>
+        <button class="btn btn-primary" @onclick="SaveProfile">Сохранить профиль</button>
+    </div>
+}
+
+@code {
+    private TeacherInfo? teacher;
+    private string userId = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        teacher = await TeacherService.GetTeacherByUserIdAsync(userId) ?? new TeacherInfo();
+    }
+
+    private async Task SaveProfile()
+    {
+        if (teacher == null) return;
+
+        try
+        {
+            await TeacherService.UpdateTeacherProfileAsync(userId, teacher);
+            await JS.InvokeVoidAsync("alert", "Профиль успешно обновлен!");
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("alert", "Ошибка: " + ex.Message);
+        }
+    }
+}

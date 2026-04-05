@@ -1,0 +1,50 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using PersonalPlan.Data
+@using PersonalPlan.Models
+@using PersonalPlan.Services
+@rendermode InteractiveServer
+
+@inject IDbContextFactory<AppDbContext> DbFactory
+@* @inject NotesService NotesService *@
+@inject ILogger<Index> Logger
+<PageTitle>Главная</PageTitle>
+<PageTitle>Мои заметки</PageTitle>
+
+<h1>Добро пожаловать!</h1>
+
+
+    <!-- Форма добавления новой заметки -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">Информация</h5>
+        </div>
+        <div class="card-body">
+        С помощью данного инструмента можно удобно создавать и редактировать свои персональные учебные планы.
+            <AuthorizeView>
+            <Authorized><br />На вкладке <a href="/plans" class="btn btn-outline-info btn-sm me-2">Мои планы</a>находятся Ваши планы. 
+                <MarkdownView RelativePath="/USER_GUIDE.md"></MarkdownView>
+
+                </Authorized>
+            <NotAuthorized><br />Для того, чтобы продолжить, Вы можете <a href="Account/Login" class="btn btn-outline-info btn-sm me-2">Авторизоваться</a>или <a href="Account/Register" class="btn btn-primary btn-sm">Зарегистрироваться</a></NotAuthorized>
+            </AuthorizeView>
+        
+        </div>
+    </div>
+
+    <!-- Поиск заметок -->
+    <div class="mb-4">
+        <div class="input-group">
+
+        </div>
+    </div>
+
+    <!-- Список заметок -->
+    
+
+
+
+
+
+

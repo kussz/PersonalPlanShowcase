@@ -1,0 +1,292 @@
+﻿@using PersonalPlan.Enums
+@using PersonalPlan.Models.DTO
+@using PersonalPlan.Services
+@inject ScheduleImporter ScheduleImporter
+
+<div class="mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        @if (IsSeekingTermNow())
+        {
+            @if (isImporting)
+            {
+                <button class="btn btn-sm btn-success disabled">
+                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                    <span>Импорт...</span>
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-success" @onclick="ExecuteImport">
+                    <i class="bi bi-download me-1"></i> Импорт расписания из sc.gstu.by (@GetScheduleString())
+                </button>
+            }
+        }
+        else
+        {
+        <div class="alert alert-warning py-1 mb-2 shadow-sm" style="font-size: 0.85rem;">
+                Импорт расписания для формирования данного плана доступен:<br />
+                Осенний семестр: 07.09.@Plan.StartYear - 10.01.@(Plan.StartYear+1);<br />
+                Весенний семестр: 16.02.@(Plan.StartYear + 1) - 16.06.@(Plan.StartYear+1).
+            </div>
+            
+        }
+    </div>
+    <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center"
+         style="cursor: pointer;"
+         @onclick="ToggleCollapse">
+        <h3 class="mb-0">
+            <i class="bi bi-calendar3 me-2"></i>
+            Расписание занятий (@(IsAutumn ? "Осенний семестр" : "Весенний семестр"))
+        </h3>
+        <div>
+            @if (_isExpanded)
+            {
+                @*                     *@
+                <i class="bi bi-chevron-up"></i>
+            }
+            else
+            {
+                <i class="bi bi-chevron-down"></i>
+            }
+        </div>
+    </div>
+    <div class="schedule-grid mt-3 @(_isExpanded ? "" : "d-none")">
+        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 row-cols-xl-2 g-2">
+            @foreach (var day in Days)
+            {
+                <div class="col">
+                    <div class="card h-100 shadow-sm border-top-0">
+                        <div class="card-header bg-dark text-white text-center py-1">
+                            <span class="small fw-bold">@GetDayName(day)</span>
+                        </div>
+                        <div class="card-body p-1">
+                            @*                  *@
+                            @foreach (var item in Plan.ScheduleItems.Where(x => x.IsAutumn == IsAutumn && x.DayOfWeek == day))
+                            {
+                                <div class="schedule-item-card border rounded p-2 mb-2 shadow-xs position-relative">
+                                    <button class="btn btn-sm p-0 position-absolute top-0 end-0 me-1 mt-1 text-danger"
+                                            @onclick="() => Plan.ScheduleItems.Remove(item)">
+                                        <i class="bi bi-x-circle-fill"></i>
+                                    </button>
+
+                                    <div class="mb-1">
+                                        <label class="x-small text-muted mb-0">Дисциплина</label>
+                                        <select class="form-select"
+                                                value="@GetSelectedOptionId(item)"
+                                                @onchange="@(e => ApplySelectedOption(item, e.Value?.ToString()))">
+                                            <option value="">-- Выбор --</option>
+                                            @foreach (var opt in CachedOptions)
+                                            {
+                                                <option value="@opt.Id">@opt.DisplayName</option>
+                                            }
+                                        </select>
+                                    </div>
+
+                                    <div class="row g-1">
+                                        <div class="col-5">
+                                            <label class="x-small text-muted mb-0">Часы</label>
+                                            <input type="number" step="0.1" class="form-control text-center" @bind="item.Hours" />
+                                        </div>
+                                        <div class="col-7">
+                                            <label class="x-small text-muted mb-0">Периодичность</label>
+                                            <select class="form-select form-select" @bind="item.Frequency">
+                                                <option value="@ScheduleFrequency.EveryWeek">Еженедельно</option>
+                                                <option value="@ScheduleFrequency.AboveLine">Над чертой</option>
+                                                <option value="@ScheduleFrequency.BelowLine">Под чертой</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+
+                            <button class="btn btn-xs btn-outline-secondary w-100 py-1 dashed-border" @onclick="() => AddItem(day)">
+                                <i class="bi bi-plus-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+
+<style>
+    .x-small {
+        font-size: 0.65rem;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    .schedule-item-card {
+        border-left: 3px solid var(--card-header-bg) !important;
+    }
+
+    .dashed-border {
+        border-style: dashed !important;
+        border-width: 2px;
+    }
+
+    .btn-xs {
+        font-size: 0.7rem;
+        padding: 0.1rem 0.25rem;
+    }
+
+    .shadow-xs {
+        box-shadow: 0 .125rem .25rem rgba(0,0,0,.04);
+    }
+</style>
+
+@code {
+    [Parameter] public PersonalPlanPack Plan{ get; set; }
+    [Parameter] public bool IsAutumn { get; set; }
+    [Parameter] public List<StudyLoadItem> AvailableDisciplines { get; set; } = new();
+
+
+    private bool isImporting = false;
+
+    private string GetScheduleString()
+    {
+
+        string term = "";
+        if(IsAutumnNow())
+        {
+            term = "Осенний семестр";
+        }
+        else
+        {
+            term = "Весенний семестр";
+        }
+        return ($"{term} {Plan.StartYear} г.");
+    }
+    private bool IsSeekingTermNow(){
+        DateTime startAutumnTermBorder = new DateTime(Plan.StartYear, 9, 7);
+        DateTime endAutumnTermBorder = new DateTime(Plan.StartYear + 1, 1, 10);
+        if (startAutumnTermBorder < DateTime.Now && DateTime.Now < endAutumnTermBorder)
+            return true;
+        DateTime startSpringTerm = new DateTime(Plan.StartYear + 1, 2, 16);
+        DateTime endSpringTerm = new DateTime(Plan.StartYear + 1, 6, 16);
+        if (startSpringTerm < DateTime.Now && DateTime.Now < endSpringTerm)
+            return true;
+        return false;
+    }
+    private bool IsAutumnNow()
+    {
+        DateTime autumnTermBorder = new DateTime(Plan.StartYear, 9, 1);
+        DateTime springTermBorder = new DateTime(Plan.StartYear + 1, 1, 15);
+        return (autumnTermBorder < DateTime.Now && DateTime.Now < springTermBorder);
+    }
+
+    private bool _isExpanded = false;    
+       private void ToggleCollapse() => _isExpanded = !_isExpanded;
+
+    private readonly DayOfWeek[] Days = [
+        DayOfWeek.Monday,
+        DayOfWeek.Tuesday,
+        DayOfWeek.Wednesday,
+        DayOfWeek.Thursday,
+        DayOfWeek.Friday,
+        DayOfWeek.Saturday
+    ];
+
+    private IEnumerable<ScheduleItem> Schedule => Plan.ScheduleItems.Where(x => x.IsAutumn == IsAutumn);
+    private IEnumerable<StudyLoadItem> ActualDisciplines => AvailableDisciplines.Where(dis => dis.Lectures > 0 || dis.Practices > 0 || dis.Labs > 0);
+    private void AddItem(DayOfWeek day)
+    {
+        Plan.ScheduleItems.Add(new ScheduleItem
+        {
+            IsAutumn = IsAutumn,
+            DayOfWeek = day,
+            Hours = 2,
+            Frequency = ScheduleFrequency.EveryWeek
+        });
+    }
+    
+    private string GetDayName(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "Понедельник",
+        DayOfWeek.Tuesday => "Вторник",
+        DayOfWeek.Wednesday => "Среда",
+        DayOfWeek.Thursday => "Четверг",
+        DayOfWeek.Friday => "Пятница",
+        DayOfWeek.Saturday => "Суббота",
+        _ => day.ToString()
+    };
+    private async Task ExecuteImport()
+    {
+        isImporting = true;
+        await Task.Yield();
+        try
+        {
+            var importedItems = await ScheduleImporter.ImportSchedule(Plan, IsAutumnNow());
+            foreach( var item in importedItems)
+            {
+                Console.WriteLine(item);
+            }
+            if (importedItems.Any())
+            {
+                Plan.ScheduleItems.RemoveAll(x => x.IsAutumn == IsAutumnNow());
+
+                Plan.ScheduleItems.AddRange(importedItems);
+
+                _isExpanded = true;
+                StateHasChanged();
+            }
+
+        } catch(Exception e)
+        {
+            await JS.InvokeVoidAsync("alert", "Ошибка импорта: " + e.Message);
+        }
+        finally
+        {
+            isImporting = false;
+        }
+    }
+
+    private List<ScheduleOptionDTO>? _cachedOptions;
+    private List<ScheduleOptionDTO> CachedOptions => _cachedOptions ??= GenerateDisciplineOptions();
+               private string GetSelectedOptionId(ScheduleItem item)
+    {
+        if (string.IsNullOrEmpty(item.Discipline)) return string.Empty;
+             
+            return CachedOptions.FirstOrDefault(o =>
+            o.Discipline == item.Discipline &&
+            o.Speciality == item.Speciality &&
+            o.Type == item.WorkType)?.Id ?? string.Empty;
+    }
+
+          
+          
+    private void ApplySelectedOption(ScheduleItem item, string? optionId)
+    {
+        var selected = CachedOptions.FirstOrDefault(o => o.Id == optionId);
+        if (selected != null)
+        {
+            item.Discipline = selected.Discipline;
+            item.Speciality = selected.Speciality;
+            item.WorkType = selected.Type;
+        }
+        else
+        {
+            item.Discipline = string.Empty;
+        }
+    }
+
+    private List<ScheduleOptionDTO> GenerateDisciplineOptions()
+    {
+        var options = new List<ScheduleOptionDTO>();
+        foreach (var d in AvailableDisciplines)
+        {
+            if (d.Lectures > 0) options.Add(new (d, StudyWorkType.Lecture));
+            if (d.Labs > 0) options.Add(new (d, StudyWorkType.Laboratory));
+            if (d.Practices > 0) options.Add(new (d, StudyWorkType.Practice));
+        }
+        return options;
+    }
+
+            
+    protected override void OnParametersSet()
+    {
+        _cachedOptions = null;
+    }
+}

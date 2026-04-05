@@ -1,0 +1,66 @@
+﻿@page "/Account/Login"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using PersonalPlan.Models.Forms
+@using PersonalPlan.Services
+@inject SignInManager<User> SignInManager
+@inject UserManager<User> UserManager
+@inject NavigationManager Navigation
+@inject AccountService AccountService
+
+
+
+
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-4">
+            <div class="card shadow">
+                <div class="card-header bg-dark text-white text-center">
+                    <h4>Вход в систему</h4>
+                </div>
+                <div class="card-body">
+                    <EditForm Model="Input" OnValidSubmit="LoginUser" FormName="login">
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <InputText @bind-Value="Input.Email" class="form-control" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Пароль</label>
+                            <InputText @bind-Value="Input.Password" type="password" class="form-control" />
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(ErrorMessage))
+                        {
+                            <div class="alert alert-danger">@ErrorMessage</div>
+                        }
+
+                        <button type="submit" class="btn btn-primary w-100">Войти</button>
+                    </EditForm>
+                </div>
+                <div class="card-footer text-center">
+                    <a href="/Account/Register">Нет аккаунта? Регистрация</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private LoginModel Input { get; set; } = new();
+    private string? ErrorMessage;
+
+
+    private async Task LoginUser()
+    {
+        var result = await AccountService.LoginAsync(Input.Email, Input.Password);
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo("/plans", true);
+        }
+        else
+        {
+            ErrorMessage = "Неверный логин или пароль";
+        }
+    }
+}

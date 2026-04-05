@@ -1,0 +1,74 @@
+﻿@using Markdig
+@using Microsoft.AspNetCore.Components
+@using System.IO
+@inject IWebHostEnvironment Env
+
+@if (_isLoading)
+{
+    <p><em>Загрузка файла...</em></p>
+}
+else if (_errorMessage != null)
+{
+    <p class="text-danger">@_errorMessage</p>
+}
+else
+{
+    @((MarkupString)_convertedHtml)
+}
+
+@code {
+    [Parameter]
+    public string RelativePath { get; set; } = string.Empty; 
+
+    [Parameter]
+    public bool UseAdvancedPipeline { get; set; } = true;
+
+    private string? _convertedHtml;
+    private bool _isLoading;
+    private string? _errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadMarkdownFromFile();
+    }
+
+    private async Task LoadMarkdownFromFile()
+    {
+        if (string.IsNullOrWhiteSpace(RelativePath))
+        {
+            _convertedHtml = string.Empty;
+            return;
+        }
+
+        try
+        {
+            _isLoading = true;
+            _errorMessage = null;
+
+            var filePath = Path.Combine(Env.ContentRootPath, RelativePath.TrimStart('/'));
+
+            if (!File.Exists(filePath))
+            {
+                _errorMessage = $"Файл не найден: {RelativePath}";
+                return;
+            }
+
+            // Читаем текст напрямую из файла
+            var markdownContent = await File.ReadAllTextAsync(filePath);
+
+            var pipeline = UseAdvancedPipeline
+                ? new MarkdownPipelineBuilder().UseAdvancedExtensions().Build()
+                : new MarkdownPipelineBuilder().Build();
+
+            _convertedHtml = Markdown.ToHtml(markdownContent, pipeline);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Ошибка при чтении файла: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}

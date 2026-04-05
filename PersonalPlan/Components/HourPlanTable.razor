@@ -1,0 +1,147 @@
+﻿@using PersonalPlan.Models
+@using PersonalPlan.Services
+@using PersonalPlan.Enums
+@inject DataCalculator Calculator
+
+@if (IsMonthView)
+{
+    var errors = HourTableHelper.ValidateMonthlyDistribution(AnnualReferenceLoad, SemesterMonths, Calculator);
+    @if (errors.Any())
+    {
+        <div class="alert alert-warning py-1 mb-2 shadow-sm" style="font-size: 0.85rem;">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>
+            <strong>Внимание! Расхождение с годовым планом:</strong>
+            <ul class="mb-0 mt-1">
+                @foreach (var err in errors.Take(3))        
+                       {
+                    <li>@err</li>
+                }
+                @if (errors.Count > 3)
+                {
+                    <li>...и еще @(errors.Count - 3) ошибок</li>
+                }
+            </ul>
+        </div>
+    }
+}
+
+<div class="table-container border" style="max-height: 400px;">
+    <table class="table-sm table-bordered table-hover align-middle mb-0 w-100">
+        <thead class="table-dark small text-center sticky-top">
+            @*                                                               *@
+            <tr>
+                @if (!IsMonthView)
+                {
+                    <th style="width:40px">№</th>
+                }
+                <th>Дисциплина</th>
+                <th style="width:80px">Группа</th>
+                @if (!IsMonthView)
+                {
+                    <th>Факульт.</th>
+                    <th style="width:60px" title="Количество студентов">NСтуд</th>
+                }
+                @for (int h = 0; h < 14; h++)
+                {
+                    <th style="width:50px" title="@HourTableHelper.GetHourName(h).FullName">@HourTableHelper.GetHourName(h).ShortName</th>
+                }
+                <th style="width:60px">Σ</th>
+                @if (!IsMonthView)
+                {
+                    <th style="width:40px"></th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (item, index) in Load.Select((v, i) => (v, i)))
+            {
+                <tr>
+                    @if (!IsMonthView)
+                    {
+                        <td class="text-center small">@(index + 1)</td>
+                        <td style="width: 250px;"><input @bind="item.Discipline" title="@item.Discipline" class="form-control form-control-sm bg-transparent" /></td>
+                        <td><input @bind="item.Speciality" title="@item.Speciality" class="form-control form-control-sm bg-transparent text-center" /></td>
+                        <td><select @bind="item.Faculty" class="form-control form-control-sm bg-transparent text-center " >
+                                @foreach (var opt in Enum.GetValues<Faculty>())
+                                {
+                                    <option value="@opt" class="text-black">@opt.GetAbbr()</option>
+                                }
+                                </select>
+                        </td>
+                        <td><input type="number" @bind="item.StudentsCount" class="form-control form-control-sm bg-transparent text-center" /></td>
+                    }
+                    else
+                    {
+                        <td class="small fw-bold px-2">@item.Discipline</td>
+                        <td class="small text-center">@item.Speciality</td>
+                    }
+
+                    @for (int h = 0; h < 14; h++)
+                    {
+                        var hIdx = h;
+                        var diff = GetCellDifference(item, hIdx);
+                                 var validationClass = (IsMonthView && Math.Abs(diff) > 0.01) ? "border-warning" : "";
+
+                        <td>
+                            <input type="number" step="0.01"
+                                   class="form-control form-control-sm hour-input @validationClass"
+                                   @bind="item[hIdx]"
+                                   @bind:after="RefreshDiffs"
+                                   title="@(Math.Abs(diff) > 0.01 ? $"Не хватает: {diff} ч." : "")" />
+                        </td>
+                    }
+                    <td class="fw-bold text-center small">@Math.Round(item.Total, 1)</td>
+                    @if (!IsMonthView)
+                    {
+                        <td class="text-center">
+                            <button class="btn btn-link text-danger p-0" @onclick="async () => { Load.Remove(item); await OnDelete.InvokeAsync(); }">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (!IsMonthView)
+    {
+        <div class="p-2">
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Load.Add(new StudyLoadItem())">+ Добавить строку</button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<StudyLoadItem> Load { get; set; } = new();
+    [Parameter] public bool IsMonthView { get; set; } = false;
+    [Parameter] public EventCallback OnDelete { get; set; }
+        
+        [Parameter] public List<StudyLoadItem> AnnualReferenceLoad { get; set; } = new();
+    [Parameter] public IEnumerable<LoadPack> SemesterMonths { get; set; } = Enumerable.Empty<LoadPack>();
+
+    private Dictionary<string, double[]> _diffMap = new();
+
+               protected override void OnParametersSet()
+    {
+        if (IsMonthView)
+        {
+            _diffMap = Calculator.GetSemesterDiffMap(AnnualReferenceLoad, SemesterMonths);
+        }
+    }
+    private void RefreshDiffs()
+    {
+        if (IsMonthView)
+        {
+            _diffMap = Calculator.GetSemesterDiffMap(AnnualReferenceLoad, SemesterMonths);
+        }
+    }
+    private double GetCellDifference(StudyLoadItem item, int hIdx)
+    {
+        var key = $"{item.Discipline}|{item.Speciality}|{item.StudentsCount}";
+        if (_diffMap.TryGetValue(key, out var diffs) && hIdx < diffs.Length)
+        {
+            return diffs[hIdx];
+        }
+        return 0;
+    }
+}

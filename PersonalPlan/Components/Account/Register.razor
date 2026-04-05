@@ -1,0 +1,152 @@
+﻿@page "/Account/Register"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using PersonalPlan.Models.Forms
+@using PersonalPlan.Services
+@using PersonalPlan.Enums
+@using PersonalPlan.Data
+@using Microsoft.AspNetCore.Components.Forms
+@inject AccountService AccountService
+
+
+
+@inject UserManager<User> UserManager
+@inject SignInManager<User> SignInManager
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject ILogger<Register> Logger
+
+<div class="container mt-5 mb-5">
+    <div class="row justify-content-center">
+        <div class="col-md-11 col-lg-10">
+            <div class="card shadow-lg border-0">
+                <div class="card-header bg-primary text-white p-3">
+                    <h3 class="mb-0 text-center">Регистрация нового преподавателя</h3>
+                </div>
+                <div class="card-body p-4">
+                    @*                                    *@
+                    <EditForm Model="Input" method="post" FormName="register" OnValidSubmit="RegisterUser">
+                        <DataAnnotationsValidator />
+
+                        <div class="row g-4">
+                            <div class="col-md-4 border-end">
+                                <div class="d-flex align-items-center mb-3">
+                                    <h3 class="mb-0">Аккаунт</h3>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Email (Логин)</label>
+                                    <InputText @bind-Value="Input.Email" class="form-control" placeholder="example@mail.com" />
+                                    <ValidationMessage For="() => Input.Email" class="text-danger small" />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Пароль</label>
+                                    <InputText @bind-Value="Input.Password" type="password" class="form-control" />
+                                    <ValidationMessage For="() => Input.Password" class="text-danger small" />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Повторите пароль</label>
+                                    <InputText @bind-Value="Input.ConfirmPassword" type="password" class="form-control" />
+                                    <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger small" />
+                                </div>
+                            </div>
+
+                            <div class="col-md-4 border-end">
+                                <div class="d-flex align-items-center mb-3">
+                                    <h3 class="mb-0">Работа</h3>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">ФИО полностью</label>
+                                    <InputText @bind-Value="Input.FullName" class="form-control" />
+                                    <ValidationMessage For="() => Input.FullName" />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Факультет</label>
+                                    <InputSelect @bind-Value="Input.Faculty" class="form-select">
+                                        @foreach (Faculty f in Enum.GetValues(typeof(Faculty)))
+                                        {
+                                            @if (f != Faculty.None)
+                                            {
+                                                <option value="@f">@f.GetAbbr()</option>
+                                            }
+                                        }
+                                    </InputSelect>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Кафедра</label>
+                                    <InputText @bind-Value="Input.Department" class="form-control" />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Зав. кафедрой</label>
+                                    <InputText @bind-Value="Input.DepartmentHead" class="form-control" />
+                                </div>
+                            </div>
+
+                            <div class="col-md-4">
+                                <div class="d-flex align-items-center mb-3">
+                                    <h3 class="mb-0">Квалификация</h3>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Должность</label>
+                                    <InputText @bind-Value="Input.Position" class="form-control" placeholder="например, Доцент" />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Ученая степень</label>
+                                    <InputText @bind-Value="Input.AcademicDegree" class="form-control" placeholder="например, к.т.н." />
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Ученое звание</label>
+                                    <InputText @bind-Value="Input.AcademicTitle" class="form-control" placeholder="например, Доцент" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <hr />
+
+                        @if (Errors.Any())
+                        {
+                            <div class="alert alert-danger shadow-sm">
+                                <ul class="mb-0">
+                                    @foreach (var error in Errors)
+                                    {
+                                        <li>@error</li>
+                                    }
+                                </ul>
+                            </div>
+                        }
+
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-center mt-4">
+                            <a href="/Account/Login" class="btn btn-outline-secondary btn-lg px-4 me-md-2">У меня уже есть аккаунт</a>
+                            <button type="submit" class="btn btn-primary btn-lg px-5 shadow">Создать аккаунт</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private RegisterModel Input { get; set; } = new();
+    private List<string> Errors = new();
+
+    @* Внедряем сервис *@
+
+    private async Task RegisterUser()
+    {
+        Errors.Clear();
+        var result = await AccountService.RegisterTeacherAsync(Input);
+
+        if (result.Succeeded)
+        {
+            await AccountService.LoginAsync(Input.Email, Input.Password);
+            Navigation.NavigateTo("/plans", true);
+        }
+        else
+        {
+            foreach (var error in result.Errors) Errors.Add(error.Description);
+        }
+    }
+
+    
+}

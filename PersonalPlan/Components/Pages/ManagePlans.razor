@@ -1,0 +1,696 @@
+﻿@page "/plans"
+@using Microsoft.EntityFrameworkCore
+
+@using PersonalPlan.Models
+@using PersonalPlan.Data
+@using PersonalPlan.Enums
+@using PersonalPlan.Services
+@using PersonalPlan.Services.Importers
+@using PersonalPlan.Extensions
+@inject ExcelImportRouter Importer
+@inject ExcelExporter ExcelExporter
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider AuthProvider
+@attribute [Authorize]
+@inject PlanService PlanService
+@inject TeacherService TeacherService
+@inject DataCalculator DataCalculator
+@rendermode InteractiveServer
+
+
+<PageTitle>Управление планами</PageTitle>
+
+<div class="container-fluid mt-4">
+    @if (!isCreating && !isEditingFact)
+    {
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2>Мои персональные планы</h2>
+            <button class="btn btn-primary" @onclick="StartNewPlan">
+                <i class="bi bi-plus-lg"></i> Создать новый план
+            </button>
+        </div>
+
+        @if (allPlans == null)
+        {
+            <div class="text-center"><div class="spinner-border"></div></div>
+        }
+        else if (allPlans.Count == 0)
+        {
+            <div class="alert alert-info">У вас пока нет созданных планов.</div>
+        }
+        else
+        {
+            <div class="row">
+                @foreach (var p in allPlans)
+                {
+                    <div class="col-md-4 mb-3">
+                        <div class="card shadow-sm position-relative h-100 bg-secondary text-white">
+                            <div class="dropdown position-absolute top-0 end-0 m-2" style="z-index: 10;">
+                                <button class="btn btn-link text-white p-0" type="button" @onclick="() => ToggleMenu(p)" @onclick:stopPropagation="true">
+                                    <i class="bi bi-three-dots-vertical fs-5"></i>
+                                </button>
+                                <ul class="dropdown-menu shadow @(openedPlan == p ? "show" : "")" style="right: 0; left: auto;">
+                                    <li>
+                                        <button class="dropdown-item" @onclick="() => DownloadExcel(p)">
+                                            <i class="bi bi-file-earmark-excel me-2 text-success"></i> Экспортировать в Excel
+                                        </button>
+                                    </li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <button class="dropdown-item" @onclick="() => EditFullPlan(p)">
+                                            <i class="bi bi-pencil-fill me-2 text-warning"></i> Редактировать план
+                                        </button>
+                                    </li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li>
+                                        <button class="dropdown-item text-danger" @onclick="() => DeletePlan(p)">
+                                            <i class="bi bi-trash me-2"></i> Удалить
+                                        </button>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <div class="card-body pt-5">
+                                <h5 class="card-title">@p.Teacher.Faculty.GetAbbr() — @p.Teacher.Department</h5>
+                                <h6 class="card-subtitle mb-2 text-light">@p.StartYear - @(p.StartYear + 1) уч. год</h6>
+                                <p class="card-text">@p.Teacher.Position</p>
+                                <div class="mt-auto">
+                                    <button class="btn btn-sm btn-light" @onclick="() => OpenFactEditor(p)">Открыть</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+    else if (isCreating)
+    {
+        <div class="card shadow border-0 mb-4">
+            @*                  *@
+
+
+            <div class="card-body">
+
+                @*                                                      *@
+                <div class="card mb-4 border-0 shadow-sm">
+                    <div class="row g-3 mb-4 p-3 rounded border">
+                        <div class="col-md-4">
+                            <label class="text-muted small">Преподаватель</label>
+                            <div class="fw-bold">@newPlan.Teacher.FullName</div>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small">Учебный год</label>
+                            <div class="d-flex align-items-center">
+                                <input type="number" class="form-control form-control-sm" @bind="newPlan.StartYear" style="width: 80px;" />
+                                <span class="ms-2">- @(newPlan.StartYear + 1)</span>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="text-muted small">Кафедра</label>
+                            <div>@newPlan.Teacher.Department (@newPlan.Teacher.Faculty.GetAbbr())</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small ">Должность</label>
+                            <input type="text" class="form-control form-control-sm border-primary" @bind="newPlan.Teacher.Position" />
+
+                            <div class="mt-1 small text-muted">
+                                @newPlan.Teacher.AcademicDegree, @newPlan.Teacher.AcademicTitle
+                            </div>
+                        </div>
+                    </div>
+                    @*                                                *@
+                    <hr />
+                    <h2>Работы</h2>
+                    <div class="card mb-4 border-0 shadow-sm">
+                        <TeacherWorkComponent Plan="newPlan" />
+                    </div>
+                    <hr />
+                    <h2>Годовой план</h2>
+
+                    <div class="card-body p-0">
+                        @{
+                            var term = activeTab == 0 ? newPlan.YearLoad.AutumnTerm : newPlan.YearLoad.SpringTerm;
+                        }
+                        <div class="d-flex justify-content-between align-items-end mb-2">
+                            <div class="input-group input-group-sm" style="width: 500px;">
+                                <label class="input-group-text bg-success text-white" style="min-width: 130px; justify-content: center;">
+                                    @if (isImporting)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                        <span>Парсинг...</span>
+                                    }
+                                    else
+                                    {
+                                        <span><i class="bi bi-file-earmark-excel me-1"></i> Импорт Excel</span>
+                                    }
+                                </label>
+                                <InputFile OnChange="HandleImport" class="form-control" />
+                            </div>
+                        </div>
+                        <ul class="nav nav-tabs" id="planTabs" role="tablist">
+                            <li class="nav-item">
+                                <button class="nav-link @(activeTab == 0 ? "active" : "")" @onclick="() => activeTab = 0">Осенний семестр</button>
+                            </li>
+                            <li class="nav-item">
+                                <button class="nav-link @(activeTab == 1 ? "active" : "")" @onclick="() => activeTab = 1">Весенний семестр</button>
+                            </li>
+                        </ul>
+                        <HourPlanTable Load=term.Load OnDelete="ClearMonthlyData" />
+                        <div class="alert alert-info py-1 small">Удаление дисциплин из списка приведет к сбросу помесячного распределения!</div>
+
+                        @{
+                            var termName = activeTab == 0 ? "Осенний" : "Весенний";
+                            var isAutumn = activeTab == 0;
+                        }
+                        
+                            <ScheduleEditor Plan="newPlan"
+                                            IsAutumn="isAutumn"
+                                            AvailableDisciplines="term.Load" />
+                    </div>
+                </div>
+
+                <hr />
+                <h2>Ежемесячный план</h2>
+                @*                                          *@
+                <div class="card border shadow-sm">
+                    <div class="card-body">
+                        <div class="row g-2 mb-3 align-items-end">
+                            <div class="col-md-2">
+                                <label class="small text-muted">Семестр</label>
+                                <select class="form-select form-select-sm" @bind="monthViewTerm" @bind:after="OnMonthViewParamsChanged">
+                                    <option value="0">Осенний</option>
+                                    <option value="1">Весенний</option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="small text-muted">Месяц</label>
+                                <select class="form-select form-select-sm" @bind="monthViewMonth">
+                                    @foreach (var m in GetMonthsForTerm(monthViewTerm))
+                                    {
+                                        <option value="@m">@m.GetBelName()</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col text-end">
+                                <button class="btn btn-sm btn-primary" @onclick="GenerateMonthPlan">
+                                    <i class="bi bi-file-arrow-down me-1"></i> Рассчитать месячный план
+                                </button>
+                                <button class="btn btn-sm btn-primary" @onclick="OpenDisciplineSelector">
+                                    <i class="bi bi-list-check me-1"></i> Выбрать дисциплины из семестра
+                                </button>
+                            </div>
+                        </div>
+                        @{
+                            var currentMonthPack = newPlan.MonthLoad[monthViewMonth];
+                        }
+                        <HourPlanTable Load="currentMonthPack.Load" IsMonthView="true" AnnualReferenceLoad="@(monthViewTerm == 0 ? newPlan.YearLoad.AutumnTerm.Load : newPlan.YearLoad.SpringTerm.Load)"
+                                       SemesterMonths="@(GetMonthsForTerm(monthViewTerm).Select(m => newPlan.MonthLoad[m]))" />
+                    </div>
+                </div>
+                <div class="mt-4 d-flex justify-content-end gap-2">
+                    <button class="btn btn-secondary" @onclick="Cancel">Отмена</button>
+                    <button class="btn btn-success" @onclick="SavePlan">
+                        <i class="bi bi-check-circle"></i> Сохранить план
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+    else if (isEditingFact)
+    {
+        <div class="card shadow border mb-4">
+            <div class="card-header text-white d-flex justify-content-between">
+                <h5 class="mb-0">Выполнение плана и работы: @newPlan.Teacher.FullName (@newPlan.Teacher.Position)</h5>
+                <button class="btn-close btn-close-white" @onclick="Cancel"></button>
+            </div>
+            <div class="card-body">
+
+                @*                              *@
+                
+
+                <h5 class="mb-3">Фактическая нагрузка по месяцам</h5>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-2">
+                        <select class="form-select" @bind="monthViewTerm" @bind:after="OnMonthViewParamsChanged">
+                            <option value="0">Осенний семестр</option>
+                            <option value="1">Весенний семестр</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <select class="form-select" @bind="monthViewMonth">
+                            @foreach (var m in GetMonthsForTerm(monthViewTerm))
+                            {
+                                <option value="@m">@m.GetBelName()</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col text-end">
+
+                    <button class="btn btn-sm btn-primary" @onclick="OpenDisciplineSelector">
+                        <i class="bi bi-list-check me-1"></i> Выбрать дисциплины из семестра
+                    </button>
+                    </div>
+                </div>
+
+                <HourPlanTable Load="newPlan.MonthFactLoad[monthViewMonth].Load" IsMonthView="true" AnnualReferenceLoad="@(monthViewTerm == 0 ? newPlan.YearLoad.AutumnTerm.Load : newPlan.YearLoad.SpringTerm.Load)"
+                               SemesterMonths="@(GetMonthsForTerm(monthViewTerm).Select(m => newPlan.MonthFactLoad[m]))" />
+                <hr />
+
+                <div class="mb-4">
+                    <TeacherWorkComponent Plan="newPlan" />
+                </div>
+                <div class="mt-4 text-end">
+                    <button class="btn btn-outline-secondary me-2" @onclick="Cancel">Отмена</button>
+                    <button class="btn btn-success px-5" @onclick="SavePlan">Сохранить изменения</button>
+                </div>
+            </div>
+        </div>
+    }
+    @if (showDisciplineSelector)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title">Добавить дисциплины в @monthViewMonth.GetBelName()</h5>
+                        <button type="button" class="btn-close" @onclick="() => showDisciplineSelector = false"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted">Выберите дисциплины для @monthViewMonth.GetBelName():</p>
+                        <div class="list-group">
+                            @{
+                                var termLoad = monthViewTerm == 0 ? newPlan.YearLoad.AutumnTerm : newPlan.YearLoad.SpringTerm;
+                                var currentMonthPack = isEditingFact?newPlan.MonthFactLoad[monthViewMonth] : newPlan.MonthLoad[monthViewMonth];
+                            }
+                            @foreach (var disc in termLoad.Load)
+                            {
+                                var isAdded = currentMonthPack.Load.Any(x => x.Discipline == disc.Discipline && x.Speciality == disc.Speciality);
+
+                                <label class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" style="cursor:pointer;">
+                                    <div>
+                                        <input class="form-check-input me-3" type="checkbox"
+                                               checked="@isAdded"
+                                               @onchange="@((e) => SyncDisciplinePresence(disc, (bool)e.Value))" />
+                                        <strong>@disc.Discipline</strong>
+                                        <span class="badge bg-light text-dark ms-2 border">@disc.Speciality</span>
+                                    </div>
+                                    @if (isAdded)
+                                    {
+                                        <span class="badge bg-success rounded-pill">В плане</span>
+                                    }
+                                </label>
+                            }
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-primary px-4" @onclick="() => showDisciplineSelector = false">Готово</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    <style>
+        .section-box {
+            border-radius: 8px;
+        }
+
+        .hour-header {
+            width: 55px;
+            font-size: 0.7rem;
+            text-align: center;
+            background: #212529;
+        }
+
+        
+
+        .table-container {
+            overflow-x: auto;
+            max-width: 100%;
+            border-radius: 4px;
+        }
+
+        .btn-xs {
+            padding: 0.1rem 0.4rem;
+            font-size: 0.75rem;
+        }
+    </style>
+</div>
+@if (showSheetSelector)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5); z-index: 1060;">
+        <div class="modal-dialog">
+            <div class="modal-content shadow-lg">
+                <div class="modal-header bg-secondary text-white">
+                    <h5 class="modal-title"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Выберите лист для импорта</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="async () => { showSheetSelector = false; isImporting = false; await SetModalState(false); }"></button>
+                </div>
+                <div class="modal-body">
+                    <p>В выбранном файле найдено несколько листов. Пожалуйста, выберите тот, который содержит Вашу годовую нагрузку:</p>
+                    <div class="list-group">
+                        @foreach (var sheet in availableSheets)
+                        {
+                            <button type="button"
+                                    class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+                                    @onclick="() => FinalizeImport(sheet)">
+                                <span>@sheet</span>
+                                <i class="bi bi-chevron-right text-muted"></i>
+                            </button>
+                        }
+                    </div>
+                </div>
+                <div class="modal-footer bg-secondary">
+                    <button type="button" class="btn btn-danger" @onclick="async () => { showSheetSelector = false; isImporting = false; await SetModalState(false); }">Отмена</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+
+@code {
+    private int worksTab = 0;
+
+    private int monthViewTerm = 0;
+    private Month monthViewMonth = Month.September;
+    private bool showDisciplineSelector = false;
+    private List<StudyLoadItem> selectedDisciplines = new();
+
+    private string currentUserId = "";
+    private List<PersonalPlanPack>? allPlans;
+    private bool isCreating = false;
+    private bool isEditingFact = false;
+
+    private PersonalPlanPack newPlan = new();
+    private int activeTab = 0;
+    private PersonalPlanPack? openedPlan;
+
+    private bool isImporting = false;
+
+    private bool showSheetSelector = false;
+    private List<string> availableSheets = new();
+    private byte[]? tempExcelBuffer;
+
+    private void ClearMonthlyData()
+    {
+        newPlan.MonthLoad = DataCalculator.GetEmptyMonthPack(false)
+            .Concat(DataCalculator.GetEmptyMonthPack(true))
+            .ToDictionary(x => x.Key, x => x.Value);
+
+        newPlan.MonthFactLoad = DataCalculator.GetEmptyMonthPack(false)
+            .Concat(DataCalculator.GetEmptyMonthPack(true))
+            .ToDictionary(x => x.Key, x => x.Value);
+    }
+    private void OnMonthHourChanged(StudyLoadItem item, int hourIndex)
+    {
+        var newVal = item[hourIndex];
+
+        var factItem = newPlan.MonthFactLoad[monthViewMonth].Load
+            .FirstOrDefault(x => x.Discipline == item.Discipline && x.Speciality == item.Speciality);
+
+        if (factItem != null)
+        {
+            factItem[hourIndex] = newVal;
+        }
+    }
+    private void GenerateMonthPlan()
+    {
+        newPlan.MonthLoad = DataCalculator.GetMonthPlanByYearLoad(newPlan);
+        SyncPlanToFact();
+    }
+    private void SyncPlanToFact()
+    {
+        newPlan.MonthFactLoad = new Dictionary<Month, LoadPack>();
+
+        foreach (var kvp in newPlan.MonthLoad)
+        {
+            var month = kvp.Key;
+            var planPack = kvp.Value;
+
+            var factPack = new LoadPack();
+
+            foreach (var planItem in planPack.Load)
+            {
+                var factItem = CreateMonthCopy(planItem);
+
+                for (int i = 0; i < StudyLoadItem.HoursCount; i++)
+                {
+                    factItem[i] = planItem[i];
+                }
+
+                factPack.Load.Add(factItem);
+            }
+
+            newPlan.MonthFactLoad.Add(month, factPack);
+        }
+    }
+    private void OnMonthViewParamsChanged()
+    {
+        monthViewMonth = GetMonthsForTerm(monthViewTerm).First();
+    }
+
+    private IEnumerable<Month> GetMonthsForTerm(int termIdx)
+    {
+        return termIdx == 0
+            ? new[] { Month.September, Month.October, Month.November, Month.December, Month.January }
+            : new[] { Month.February, Month.March, Month.April, Month.May, Month.June, Month.July };
+    }
+
+    private void OpenDisciplineSelector()
+    {
+        selectedDisciplines.Clear();
+        showDisciplineSelector = true;
+    }
+
+    private void SyncDisciplinePresence(StudyLoadItem source, bool shouldBePresent)
+    {
+        var planPack = newPlan.MonthLoad[monthViewMonth];
+        var factPack = newPlan.MonthFactLoad[monthViewMonth];
+
+        var existingInPlan = planPack.Load.FirstOrDefault(x => x.Discipline == source.Discipline && x.Speciality == source.Speciality);
+        var existingInFact = factPack.Load.FirstOrDefault(x => x.Discipline == source.Discipline && x.Speciality == source.Speciality);
+
+        if (shouldBePresent)
+        {
+            if (existingInPlan == null)
+            {
+                planPack.Load.Add(CreateMonthCopy(source));
+            }
+            if (existingInFact == null)
+            {
+                factPack.Load.Add(CreateMonthCopy(source));
+            }
+        }
+        else
+        {
+            if (existingInPlan != null)
+            {
+                planPack.Load.Remove(existingInPlan);
+            }
+            if (existingInFact != null)
+            {
+                factPack.Load.Remove(existingInFact);
+            }
+        }
+    }
+
+    private StudyLoadItem CreateMonthCopy(StudyLoadItem source) => new StudyLoadItem
+    {
+        Discipline = source.Discipline,
+        Speciality = source.Speciality,
+        StudentsCount = source.StudentsCount,
+        Course = source.Course,
+        Faculty = source.Faculty
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        await LoadPlans();
+    }
+    private void EditFullPlan(PersonalPlanPack plan)
+    {
+        newPlan = plan;
+        isCreating = true;
+        isEditingFact = false;
+        activeTab = 0;
+        CloseMenu();
+    }
+
+    private void OpenFactEditor(PersonalPlanPack plan)
+    {
+        newPlan = plan;
+        isEditingFact = true;
+        isCreating = false;
+        activeTab = 0;
+        monthViewMonth = GetMonthsForTerm(monthViewTerm).First();
+    }
+
+    private async Task StartNewPlan()
+    {
+        await SetModalState(false);
+
+        var teacher = await TeacherService.GetTeacherByUserIdAsync(currentUserId);
+
+        if (teacher == null)
+        {
+            await JS.InvokeVoidAsync("alert", "Сначала заполните профиль в настройках!");
+            return;
+        }
+
+        newPlan = PlanService.CreateEmptyPlan(currentUserId, teacher);
+
+        newPlan.MetodicalWorks ??= new();
+        newPlan.ScienceWorks ??= new();
+        newPlan.LeadershipWork ??= new();
+        newPlan.IdeologyWork ??= new();
+
+        isCreating = true;
+    }
+
+
+    private void Cancel()
+    {
+        isCreating = false;
+        isEditingFact = false;
+    }
+
+
+
+    private async Task LoadPlans()
+    {
+        allPlans = await PlanService.GetUserPlansAsync(currentUserId);
+    }
+
+    private async Task SavePlan()
+    {
+        if (isCreating)
+        {
+            SyncPlanToFact();
+
+            var errors = HourTableHelper.ValidateMonthlyDistribution(newPlan, DataCalculator);
+            if (errors.Any())
+            {
+                var summary = string.Join("\n", errors.Take(12).Select((e, i) => $"{i + 1}. {e}"));
+                await JS.InvokeVoidAsync("alert", "Нельзя сохранить: есть расхождения между годовым и помесячным планом:\n\n" + summary);
+                return;
+            }
+        }
+
+        await PlanService.SavePlanAsync(newPlan);
+        isCreating = false;
+        isEditingFact = false;
+        await LoadPlans();
+    }
+
+    private async Task DeletePlan(PersonalPlanPack plan)
+    {
+        bool confirmed = await JS.InvokeAsync<bool>("confirm", "Удалить план?");
+        if (confirmed)
+        {
+            await PlanService.DeletePlanAsync(plan.Id);
+            await LoadPlans();
+            CloseMenu();
+        }
+    }
+
+    private async Task HandleImport(InputFileChangeEventArgs e)
+    {
+        isImporting = true;
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 1024 * 1024 * 5);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            tempExcelBuffer = ms.ToArray();
+
+            using var sheetStream = new MemoryStream(tempExcelBuffer);
+            availableSheets = Importer.GetSheetNames(sheetStream);
+
+            if (availableSheets.Count > 1)
+            {
+                showSheetSelector = true;
+                await SetModalState(true);
+            }
+            else if (availableSheets.Count == 1)
+            {
+                await FinalizeImport(availableSheets[0]);
+            }
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("alert", "Ошибка при чтении файла: " + ex.Message);
+            isImporting = false;
+        }
+    }
+
+    private async Task FinalizeImport(string sheetName)
+    {
+        if (tempExcelBuffer == null) return;
+
+        showSheetSelector = false;
+        await SetModalState(false);
+
+        isImporting = true;
+        StateHasChanged();
+
+        try
+        {
+            await Task.Yield();
+            using var ms = new MemoryStream(tempExcelBuffer);
+
+            var imported = Importer.ImportFromExcel(ms, sheetName, newPlan?.Teacher.Faculty ?? Faculty.None);
+
+            newPlan.YearLoad.AutumnTerm.Load = imported.AutumnTerm.Load;
+            newPlan.YearLoad.SpringTerm.Load = imported.SpringTerm.Load;
+
+            ClearMonthlyData();
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("alert", "Ошибка парсинга листа: " + ex.Message);
+        }
+        finally
+        {
+            tempExcelBuffer = null; 
+            isImporting = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleMenu(PersonalPlanPack plan)
+    {
+        openedPlan = (openedPlan == plan) ? null : plan;
+        await SetModalState(openedPlan != null);
+
+    }
+
+    private void CloseMenu() {
+        openedPlan = null;
+        SetModalState(false);
+    }
+
+
+    private async Task DownloadExcel(PersonalPlanPack plan)
+    {
+        try
+        {
+            using var fileStream = await ExcelExporter.FillStudyPlanAsync(plan);
+            using var streamRef = new DotNetStreamReference(fileStream);
+            string fileName = $"Plan_{plan.Teacher.FullName}_{plan.StartYear}.xlsx";
+            await JS.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
+        }
+        catch (Exception ex)
+        {
+            await JS.InvokeVoidAsync("alert", "Ошибка экспорта: " + ex.Message);
+        }
+        finally { CloseMenu(); }
+    }
+    private async Task SetModalState(bool isOpen)
+    {
+        await JS.InvokeVoidAsync("toggleBodyScroll", isOpen);
+    }
+}

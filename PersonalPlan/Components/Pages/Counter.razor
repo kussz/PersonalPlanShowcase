@@ -1,0 +1,89 @@
+﻿@page "/counter"
+@inject IJSRuntime JS
+@inject PersonalPlan.Services.ExcelExporter ExcelExporter
+@using PersonalPlan.Models
+@rendermode InteractiveServer
+
+<PageTitle>Counter</PageTitle>
+
+<h1>Counter</h1>
+
+<p role="status">Current count: @currentCount</p>
+
+<button class="btn btn-primary" @onclick="IncrementCount">Click me</button>
+<InputFile OnChange="HandleFileSelected" class="btn btn-outline-primary" disabled="@isGenerating">
+    @if (isGenerating)
+    {
+        <span class="spinner-border spinner-border-sm"></span>
+        <span>Генерация...</span>
+    }
+    else
+    {
+        <span>📥 Скачать план (Excel)</span>
+    }
+</InputFile>
+@* <button class="btn btn-success" @onclick="DownloadExcel" disabled="@isGenerating">
+    @if (isGenerating)
+    {
+        <span class="spinner-border spinner-border-sm"></span>
+        <span>Генерация...</span>
+    }
+    else
+    {
+        <span>📥 Скачать план (Excel)</span>
+    }
+</button> *@
+
+    @code {
+    private int currentCount = 0;
+
+    private void IncrementCount()
+    {
+        currentCount++;
+        JS.InvokeVoidAsync("console.log", currentCount);
+    }
+
+    private bool isGenerating = false;
+
+    private async Task DownloadExcel(PersonalPlanPack pack)
+    {
+        isGenerating = true;
+        await Task.Yield();
+        try
+        {
+            // 1. Генерируем файл в память
+            // Получаем Stream из вашего сервиса
+            using var fileStream = await ExcelExporter.FillStudyPlanAsync(pack);
+
+            // 2. Создаем ссылку на поток для JS
+            using var streamRef = new DotNetStreamReference(fileStream);
+
+            // 3. Вызываем JS функцию, чтобы браузер начал скачивание
+            // Файл сохранится в папку "Загрузки" у пользователя
+            await JS.InvokeVoidAsync("downloadFileFromStream",
+                $"Individual_Plan_{DateTime.Now:yyyy_MM_dd}.xlsx",
+                streamRef);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Ошибка: {ex.Message} {ex.InnerException?.Message}");
+        }
+        finally
+        {
+            isGenerating = false;
+        }
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024); // 10MB
+        using var memoryStream = new MemoryStream();
+        await stream.CopyToAsync(memoryStream);
+        memoryStream.Position = 0;
+
+
+        // Console.WriteLine($"Загружен план преподавателя: {plan.TeacherName}");
+        // await DownloadExcel(plan);
+    }
+}

@@ -1,0 +1,51 @@
+﻿<!DOCTYPE html>
+<html lang="ru" >
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["app.light.css"]" media="(prefers-color-scheme: light), (prefers-color-scheme: no-preference)" />
+    <link rel="stylesheet" href="@Assets["app.dark.css"]" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="@Assets["PersonalPlan.styles.css"]" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    @*            *@
+    <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-base.css"
+          media="(prefers-color-scheme: light)">
+
+    <link rel="stylesheet" href="_content/Radzen.Blazor/css/material-dark.css"
+          media="(prefers-color-scheme: dark)">
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <HeadOutlet />
+    <script>
+        (function () {
+            const getPreferredTheme = () => {
+                return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+
+            const setTheme = (theme) => {
+                document.documentElement.setAttribute('data-bs-theme', theme);
+            }
+
+            setTheme(getPreferredTheme());
+
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+                setTheme(getPreferredTheme());
+            });
+        })();
+    </script>
+</head>
+
+<body>
+    <Routes />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.server.js"]"></script>
+    <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>
+    <script src="/js/site.js"></script>
+</body>
+
+</html>
